@@ -1,4 +1,3 @@
-
 package com.exzem.app
 
 import android.app.Service
@@ -143,7 +142,14 @@ class OverlayService : Service() {
             )
 
             panel.addView(header)
-            divider()
+
+            // Исправлено: разделитель добавляется прямо в panel.
+            panel.addView(
+                View(this).apply {
+                    setBackgroundColor(Color.rgb(30, 75, 43))
+                },
+                LinearLayout.LayoutParams(-1, dp(1))
+            )
 
             val main = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
