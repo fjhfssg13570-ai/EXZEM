@@ -35,7 +35,14 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build EXZEM APK
-        run: gradle assembleDebug
+        run: |
+          for attempt in 1 2 3 4 5; do
+            echo "Попытка сборки номер $attempt"
+            gradle assembleDebug --no-daemon --max-workers=2 && exit 0
+            echo "Сборка не удалась. Ждём 30 секунд."
+            sleep 30
+          done
+          exit 1
 
       - name: Save APK
         uses: actions/upload-artifact@v4
