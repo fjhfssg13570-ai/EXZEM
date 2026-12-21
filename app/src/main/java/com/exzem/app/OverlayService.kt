@@ -1,3 +1,4 @@
+
 package com.exzem.app
 
 import android.app.Service
@@ -7,6 +8,7 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -37,6 +39,8 @@ class OverlayService : Service() {
     private val history = mutableListOf<Int>()
     private var page = "DICE"
     private var minimized = false
+    private var panelAdded = false
+    private var bubbleAdded = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -194,50 +198,18 @@ class OverlayService : Service() {
                 LinearLayout.LayoutParams(-1, 0, 1f)
             )
 
-            val drag = object : View.OnTouchListener {
-                var startX = 0
-                var startY = 0
-                var touchX = 0f
-                var touchY = 0f
-
-                override fun onTouch(
-                    view: View,
-                    event: MotionEvent
-                ): Boolean {
-                    when (event.action) {
-                        MotionEvent.ACTION_DOWN -> {
-                            startX = panelParams.x
-                            startY = panelParams.y
-                            touchX = event.rawX
-                            touchY = event.rawY
-                            return true
-                        }
-
-                        MotionEvent.ACTION_MOVE -> {
-                            panelParams.x =
-                                startX + (event.rawX - touchX).toInt()
-                            panelParams.y =
-                                startY + (event.rawY - touchY).toInt()
-
-                            wm.updateViewLayout(panel, panelParams)
-                            return true
-                        }
-                    }
-                    return true
-                }
-            }
-
-            logo.setOnTouchListener(drag)
-
             createBubble()
             render()
 
             wm.addView(panel, panelParams)
+            panelAdded = true
 
         } catch (e: Exception) {
+            Log.e("EXZEM", "Ошибка запуска панели", e)
+
             Toast.makeText(
                 this,
-                "Ошибка EXZEM: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}",
+                "EXZEM: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}",
                 Toast.LENGTH_LONG
             ).show()
 
@@ -301,7 +273,9 @@ class OverlayService : Service() {
                             bubbleParams.x = startX + dx
                             bubbleParams.y = startY + dy
 
-                            wm.updateViewLayout(bubble, bubbleParams)
+                            if (bubbleAdded) {
+                                wm.updateViewLayout(bubble, bubbleParams)
+                            }
                             return true
                         }
 
@@ -317,25 +291,35 @@ class OverlayService : Service() {
     }
 
     private fun minimizePanel() {
-        if (!minimized) {
-            if (bubble.parent == null) {
-                wm.addView(bubble, bubbleParams)
-            }
+        try {
+            if (!minimized && panelAdded) {
+                if (!bubbleAdded) {
+                    wm.addView(bubble, bubbleParams)
+                    bubbleAdded = true
+                }
 
-            panel.visibility = View.GONE
-            minimized = true
+                panel.visibility = View.GONE
+                minimized = true
+            }
+        } catch (e: Exception) {
+            Log.e("EXZEM", "Ошибка сворачивания", e)
         }
     }
 
     private fun restorePanel() {
-        if (minimized) {
-            panel.visibility = View.VISIBLE
+        try {
+            if (minimized && panelAdded) {
+                panel.visibility = View.VISIBLE
 
-            if (bubble.parent != null) {
-                wm.removeView(bubble)
+                if (bubbleAdded) {
+                    wm.removeView(bubble)
+                    bubbleAdded = false
+                }
+
+                minimized = false
             }
-
-            minimized = false
+        } catch (e: Exception) {
+            Log.e("EXZEM", "Ошибка восстановления", e)
         }
     }
 
@@ -557,14 +541,19 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         try {
-            if (::bubble.isInitialized && bubble.parent != null) {
-                wm.removeView(bubble)
-            }
+            if (::wm.isInitialized) {
+                if (::bubble.isInitialized && bubbleAdded) {
+                    wm.removeView(bubble)
+                    bubbleAdded = false
+                }
 
-            if (::panel.isInitialized && panel.parent != null) {
-                wm.removeView(panel)
+                if (::panel.isInitialized && panelAdded) {
+                    wm.removeView(panel)
+                    panelAdded = false
+                }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("EXZEM", "Ошибка закрытия панели", e)
         }
 
         super.onDestroy()
