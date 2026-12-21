@@ -11,16 +11,25 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Button
 
 class OverlayService : Service() {
 
     private lateinit var windowManager: WindowManager
     private lateinit var panel: LinearLayout
 
+    private var playerCards = mutableListOf<Int>()
+    private var dealerCard = 10
+    private var expanded = true
+
+    private val green = Color.rgb(0, 255, 100)
+    private val white = Color.WHITE
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         panel = LinearLayout(this).apply {
@@ -42,30 +51,27 @@ class OverlayService : Service() {
         }
 
         val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
         val title = TextView(this).apply {
             text = "EXZEM"
             textSize = 21f
-            setTextColor(Color.rgb(0, 255, 100))
+            setTextColor(green)
             setPadding(8, 10, 18, 10)
         }
 
         val collapse = TextView(this).apply {
             text = "−"
             textSize = 24f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            setTextColor(white)
             setPadding(12, 6, 12, 6)
         }
 
         val close = TextView(this).apply {
             text = "✕"
             textSize = 20f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            setTextColor(white)
             setPadding(12, 6, 8, 6)
             setOnClickListener { stopSelf() }
         }
@@ -74,32 +80,97 @@ class OverlayService : Service() {
             orientation = LinearLayout.VERTICAL
         }
 
-        val blackjack = TextView(this).apply {
-            text = "Blackjack Analyzer"
+        val blackjackTitle = TextView(this).apply {
+            text = "BLACKJACK ANALYZER"
             textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(8, 14, 8, 14)
+            setTextColor(green)
+            setPadding(8, 14, 8, 10)
         }
 
-        val dice = TextView(this).apply {
-            text = "Dice Analyzer"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(8, 14, 8, 14)
+        val cardsText = TextView(this).apply {
+            text = "Карты игрока: ещё не выбраны"
+            textSize = 14f
+            setTextColor(white)
         }
 
-        body.addView(blackjack)
-        body.addView(dice)
+        val dealerText = TextView(this).apply {
+            text = "Карта дилера: 10"
+            textSize = 14f
+            setTextColor(white)
+            setPadding(8, 8, 8, 8)
+        }
+
+        val resultText = TextView(this).apply {
+            text = "Выбери свои карты"
+            textSize = 14f
+            setTextColor(green)
+            setPadding(8, 10, 8, 10)
+        }
+
+        val cardsRow = LinearLayout(this)
+
+        fun cardButton(value: Int, label: String): Button {
+            return Button(this).apply {
+                text = label
+                textSize = 12f
+                setOnClickListener {
+                    playerCards.add(value)
+                    cardsText.text = "Карты игрока: " + playerCards.joinToString(" + ")
+                    updateResult()
+                }
+            }
+        }
+
+        fun updateResult() {
+            if (playerCards.isEmpty()) return
+
+            val total = playerCards.sum()
+            resultText.text = when {
+                total > 21 -> "Перебор! Нужно начать заново."
+                total == 21 -> "21 очко! Отличный результат."
+                total >= 17 -> "Совет: остановиться."
+                total <= 11 -> "Совет: взять карту."
+                else -> "Совет: решение зависит от карты дилера."
+            }
+        }
+
+        cardsRow.addView(cardButton(2, "2"))
+        cardsRow.addView(cardButton(3, "3"))
+        cardsRow.addView(cardButton(4, "4"))
+        cardsRow.addView(cardButton(5, "5"))
+        cardsRow.addView(cardButton(6, "6"))
+
+        val cardsRow2 = LinearLayout(this)
+        cardsRow2.addView(cardButton(7, "7"))
+        cardsRow2.addView(cardButton(8, "8"))
+        cardsRow2.addView(cardButton(9, "9"))
+        cardsRow2.addView(cardButton(10, "10"))
+        cardsRow2.addView(cardButton(11, "Туз"))
+
+        val reset = Button(this).apply {
+            text = "Сбросить карты"
+            setOnClickListener {
+                playerCards.clear()
+                cardsText.text = "Карты игрока: ещё не выбраны"
+                resultText.text = "Выбери свои карты"
+            }
+        }
+
+        body.addView(blackjackTitle)
+        body.addView(cardsText)
+        body.addView(cardsRow)
+        body.addView(cardsRow2)
+        body.addView(dealerText)
+        body.addView(resultText)
+        body.addView(reset)
 
         collapse.setOnClickListener {
-            val expanded = body.visibility == View.VISIBLE
-            body.visibility = if (expanded) View.GONE else View.VISIBLE
-            collapse.text = if (expanded) "+" else "−"
+            expanded = !expanded
+            body.visibility = if (expanded) View.VISIBLE else View.GONE
+            collapse.text = if (expanded) "−" else "+"
         }
 
-        header.addView(title, LinearLayout.LayoutParams(
-            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-        ))
+        header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(collapse)
         header.addView(close)
 
@@ -109,24 +180,23 @@ class OverlayService : Service() {
             private var touchX = 0f
             private var touchY = 0f
 
-            override fun onTouch(view: View, event: MotionEvent): Boolean {
-                when (event.action) {
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.action) {
                     MotionEvent.ACTION_DOWN -> {
                         startX = params.x
                         startY = params.y
-                        touchX = event.rawX
-                        touchY = event.rawY
+                        touchX = e.rawX
+                        touchY = e.rawY
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = startX + (event.rawX - touchX).toInt()
-                        params.y = startY + (event.rawY - touchY).toInt()
+                        params.x = startX + (e.rawX - touchX).toInt()
+                        params.y = startY + (e.rawY - touchY).toInt()
                         windowManager.updateViewLayout(panel, params)
                         return true
                     }
-                    MotionEvent.ACTION_UP -> return true
                 }
-                return false
+                return true
             }
         })
 
