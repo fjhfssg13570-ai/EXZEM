@@ -1,4 +1,3 @@
-
 package com.exzem.app
 
 import android.app.Service
@@ -29,8 +28,11 @@ class OverlayService : Service() {
     private val playerCards = mutableListOf<Card>()
     private var dealerCard: Card? = null
 
+    private val diceHistory = mutableListOf<Int>()
+
     private val green = Color.rgb(0, 255, 110)
     private val dark = Color.rgb(10, 20, 15)
+    private val lighter = Color.rgb(20, 38, 28)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,7 +58,9 @@ class OverlayService : Service() {
         textSize = 10f
         minWidth = 0
         minHeight = dp(42)
-        setPadding(0, 0, 0, 0)
+        setPadding(dp(2), 0, dp(2), 0)
+        setTextColor(Color.WHITE)
+        setBackgroundColor(lighter)
         setOnClickListener { action() }
     }
 
@@ -75,26 +79,28 @@ class OverlayService : Service() {
         return total to soft
     }
 
-    private fun strategy(total: Int, dealer: Int, soft: Boolean): String {
-        if (total > 21) return "ПЕРЕБОР! Больше 21 очка."
-        if (total == 21) return "21! Обычно остановиться."
+    private fun strategy(
+        total: Int,
+        dealer: Int,
+        soft: Boolean
+    ): String {
+        if (total > 21) return "ПЕРЕБОР!"
+        if (total == 21) return "21! ОСТАНОВИТЬСЯ."
 
         if (soft) {
             return when {
                 total <= 17 && dealer in 5..6 ->
                     "УДВОИТЬ, если разрешено. Иначе взять."
 
-                total <= 17 ->
-                    "ВЗЯТЬ КАРТУ."
+                total <= 17 -> "ВЗЯТЬ КАРТУ."
 
                 total == 18 && dealer in 3..6 ->
-                    "УДВОИТЬ, если разрешено. Иначе остановиться."
+                    "УДВОИТЬ, если разрешено."
 
                 total == 18 && dealer in 2..8 ->
                     "ОСТАНОВИТЬСЯ."
 
-                total == 18 ->
-                    "ВЗЯТЬ КАРТУ."
+                total == 18 -> "ВЗЯТЬ КАРТУ."
 
                 else -> "ОСТАНОВИТЬСЯ."
             }
@@ -102,7 +108,6 @@ class OverlayService : Service() {
 
         return when {
             total <= 8 -> "ВЗЯТЬ КАРТУ."
-
             total == 9 && dealer in 3..6 ->
                 "УДВОИТЬ, если разрешено. Иначе взять."
 
@@ -112,17 +117,10 @@ class OverlayService : Service() {
                 "УДВОИТЬ, если разрешено. Иначе взять."
 
             total == 10 -> "ВЗЯТЬ КАРТУ."
-
-            total == 11 -> "УДВОИТЬ, если разрешено. Иначе взять."
-
-            total == 12 && dealer in 4..6 ->
-                "ОСТАНОВИТЬСЯ."
-
-            total in 13..16 && dealer in 2..6 ->
-                "ОСТАНОВИТЬСЯ."
-
+            total == 11 -> "УДВОИТЬ, если разрешено."
+            total == 12 && dealer in 4..6 -> "ОСТАНОВИТЬСЯ."
+            total in 13..16 && dealer in 2..6 -> "ОСТАНОВИТЬСЯ."
             total >= 17 -> "ОСТАНОВИТЬСЯ."
-
             else -> "ВЗЯТЬ КАРТУ."
         }
     }
@@ -168,7 +166,169 @@ class OverlayService : Service() {
             addView(body)
         }
 
-        val cardsText = text("Твои карты: нет")
+        // Вкладки
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val dicePage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val blackjackPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        fun showPage(dice: Boolean) {
+            dicePage.visibility = if (dice) View.VISIBLE else View.GONE
+            blackjackPage.visibility =
+                if (dice) View.GONE else View.VISIBLE
+        }
+
+        tabs.addView(
+            button("DICE") { showPage(true) },
+            LinearLayout.LayoutParams(0, dp(44), 1f)
+        )
+
+        tabs.addView(
+            button("BLACKJACK") { showPage(false) },
+            LinearLayout.LayoutParams(0, dp(44), 1f)
+        )
+
+        body.addView(text("CASINO ANALYZER", 18f, green))
+        body.addView(tabs)
+
+        // =========================
+        // DICE ANALYZER
+        // =========================
+
+        val diceCountText = text("Всего бросков: 0", 16f, green)
+        val diceHistoryText = text("История: пока пусто")
+        val diceStatsText = text("Статистика появится после бросков.")
+
+        fun theoretical(sum: Int): Double {
+            val ways = when (sum) {
+                2, 12 -> 1
+                3, 11 -> 2
+                4, 10 -> 3
+                5, 9 -> 4
+                6, 8 -> 5
+                7 -> 6
+                else -> 0
+            }
+            return ways / 36.0 * 100.0
+        }
+
+        fun updateDice() {
+            diceCountText.text =
+                "Всего бросков: ${diceHistory.size}"
+
+            diceHistoryText.text =
+                if (diceHistory.isEmpty()) {
+                    "История: пока пусто"
+                } else {
+                    "Последние результаты: " +
+                            diceHistory.takeLast(15)
+                                .joinToString(" • ")
+                }
+
+            val stats = StringBuilder()
+
+            for (sum in 2..12) {
+                val count = diceHistory.count { it == sum }
+                val frequency =
+                    if (diceHistory.isEmpty()) 0.0
+                    else count.toDouble() / diceHistory.size * 100.0
+
+                stats.append(
+                    "$sum: $count раз · " +
+                            "частота ${"%.1f".format(frequency)}% · " +
+                            "теория ${"%.1f".format(theoretical(sum))}%\n"
+                )
+            }
+
+            diceStatsText.text = stats.toString()
+        }
+
+        dicePage.addView(
+            text("DICE ANALYZER", 18f, green)
+        )
+
+        dicePage.addView(
+            text("Выбери выпавшую сумму двух кубиков:")
+        )
+
+        for (group in (2..12).toList().chunked(4)) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+
+            group.forEach { sum ->
+                row.addView(
+                    button(sum.toString()) {
+                        diceHistory.add(sum)
+                        updateDice()
+                    },
+                    LinearLayout.LayoutParams(0, dp(46), 1f)
+                )
+            }
+
+            while (row.childCount < 4) {
+                row.addView(
+                    View(this),
+                    LinearLayout.LayoutParams(0, dp(46), 1f)
+                )
+            }
+
+            dicePage.addView(row)
+        }
+
+        dicePage.addView(diceCountText)
+        dicePage.addView(diceHistoryText)
+        dicePage.addView(
+            text("СТАТИСТИКА СУММ", 15f, green)
+        )
+        dicePage.addView(diceStatsText)
+
+        val diceControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        diceControls.addView(
+            button("ОТМЕНИТЬ") {
+                if (diceHistory.isNotEmpty()) {
+                    diceHistory.removeAt(diceHistory.lastIndex)
+                    updateDice()
+                }
+            },
+            LinearLayout.LayoutParams(0, dp(46), 1f)
+        )
+
+        diceControls.addView(
+            button("СБРОС") {
+                diceHistory.clear()
+                updateDice()
+            },
+            LinearLayout.LayoutParams(0, dp(46), 1f)
+        )
+
+        dicePage.addView(diceControls)
+
+        dicePage.addView(
+            text(
+                "Важно: частота прошлых бросков не предсказывает " +
+                        "следующий результат. Теоретические проценты " +
+                        "рассчитаны для двух честных кубиков.",
+                11f,
+                Color.LTGRAY
+            )
+        )
+
+        // =========================
+        // BLACKJACK ANALYZER
+        // =========================
+
+        val playerCardsText = text("Твои карты: нет")
         val totalText = text("Очки: —", 17f, green)
         val dealerText = text("Карта дилера: не выбрана")
         val resultText = text("Выбери свои карты.", 15f, green)
@@ -189,11 +349,11 @@ class OverlayService : Service() {
             Card("Туз", 11, true)
         )
 
-        fun update() {
-            cardsText.text =
+        fun updateBlackjack() {
+            playerCardsText.text =
                 if (playerCards.isEmpty()) "Твои карты: нет"
                 else "Твои карты: " +
-                    playerCards.joinToString(" + ") { it.name }
+                        playerCards.joinToString(" + ") { it.name }
 
             val (total, soft) = score(playerCards)
 
@@ -218,10 +378,9 @@ class OverlayService : Service() {
                 dealerCard == null ->
                     "Выбери открытую карту дилера."
 
-                else -> {
-                    val dealer = dealerCard!!.value
-                    "СОВЕТ: " + strategy(total, dealer, soft)
-                }
+                else ->
+                    "СОВЕТ: " +
+                            strategy(total, dealerCard!!.value, soft)
             }
         }
 
@@ -243,13 +402,11 @@ class OverlayService : Service() {
                 }
 
                 group.forEach { card ->
-                    val b = button(card.name) {
-                        action(card)
-                        update()
-                    }
-
                     row.addView(
-                        b,
+                        button(card.name) {
+                            action(card)
+                            updateBlackjack()
+                        },
                         LinearLayout.LayoutParams(0, dp(44), 1f)
                     )
                 }
@@ -273,52 +430,67 @@ class OverlayService : Service() {
             dealerCard = it
         }
 
-        val controls = LinearLayout(this).apply {
+        blackjackPage.addView(
+            text("BLACKJACK ANALYZER", 17f, green)
+        )
+        blackjackPage.addView(playerCardsText)
+        blackjackPage.addView(totalText)
+        blackjackPage.addView(
+            text("ТВОИ КАРТЫ", 14f, green)
+        )
+        blackjackPage.addView(playerButtons)
+        blackjackPage.addView(
+            text("КАРТА ДИЛЕРА", 14f, green)
+        )
+        blackjackPage.addView(dealerButtons)
+        blackjackPage.addView(dealerText)
+        blackjackPage.addView(resultText)
+
+        val blackjackControls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        controls.addView(
-            button("Отменить") {
+        blackjackControls.addView(
+            button("ОТМЕНИТЬ") {
                 if (playerCards.isNotEmpty()) {
                     playerCards.removeAt(playerCards.lastIndex)
-                    update()
+                    updateBlackjack()
                 }
             },
             LinearLayout.LayoutParams(0, dp(46), 1f)
         )
 
-        controls.addView(
-            button("Сбросить всё") {
+        blackjackControls.addView(
+            button("СБРОСИТЬ") {
                 playerCards.clear()
                 dealerCard = null
-                update()
+                updateBlackjack()
             },
             LinearLayout.LayoutParams(0, dp(46), 1f)
         )
 
-        body.addView(text("BLACKJACK ANALYZER 2.0", 17f, green))
-        body.addView(cardsText)
-        body.addView(totalText)
-        body.addView(text("ТВОИ КАРТЫ", 14f, green))
-        body.addView(playerButtons)
-        body.addView(text("КАРТА ДИЛЕРА", 14f, green))
-        body.addView(dealerButtons)
-        body.addView(dealerText)
-        body.addView(resultText)
-        body.addView(controls)
+        blackjackPage.addView(blackjackControls)
 
-        body.addView(
+        blackjackPage.addView(
             text(
                 "Подсказки основаны на упрощённой базовой стратегии. " +
-                "Результат не гарантирован.",
+                        "Точные правила конкретного стола могут отличаться.",
                 11f,
                 Color.LTGRAY
             )
         )
 
+        body.addView(dicePage)
+        body.addView(blackjackPage)
+
+        // =========================
+        // HEADER / PANEL
+        // =========================
+
         collapse.setOnClickListener {
             val hidden = scroll.visibility == View.VISIBLE
-            scroll.visibility = if (hidden) View.GONE else View.VISIBLE
+            scroll.visibility =
+                if (hidden) View.GONE else View.VISIBLE
             collapse.text = if (hidden) "+" else "−"
         }
 
@@ -339,7 +511,10 @@ class OverlayService : Service() {
             var touchX = 0f
             var touchY = 0f
 
-            override fun onTouch(v: View, event: MotionEvent): Boolean {
+            override fun onTouch(
+                v: View,
+                event: MotionEvent
+            ): Boolean {
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         startX = params.x
@@ -351,9 +526,9 @@ class OverlayService : Service() {
 
                     MotionEvent.ACTION_MOVE -> {
                         params.x = startX +
-                            (event.rawX - touchX).toInt()
+                                (event.rawX - touchX).toInt()
                         params.y = startY +
-                            (event.rawY - touchY).toInt()
+                                (event.rawY - touchY).toInt()
 
                         wm.updateViewLayout(panel, params)
                         return true
@@ -373,7 +548,10 @@ class OverlayService : Service() {
         )
 
         wm.addView(panel, params)
-        update()
+
+        showPage(true)
+        updateDice()
+        updateBlackjack()
     }
 
     override fun onDestroy() {
