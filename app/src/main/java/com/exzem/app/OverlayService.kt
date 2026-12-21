@@ -12,52 +12,54 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
+import kotlin.math.abs
 
 class OverlayService : Service() {
 
     private lateinit var wm: WindowManager
     private lateinit var panel: LinearLayout
-    private lateinit var body: LinearLayout
-    private lateinit var scroll: ScrollView
-    private lateinit var params: WindowManager.LayoutParams
+    private lateinit var content: LinearLayout
+    private lateinit var bubble: TextView
+    private lateinit var panelParams: WindowManager.LayoutParams
+    private lateinit var bubbleParams: WindowManager.LayoutParams
 
-    private val green = Color.rgb(0, 255, 120)
-    private val dark = Color.rgb(7, 12, 10)
-    private val card = Color.rgb(16, 27, 21)
+    private val green = Color.rgb(0, 255, 105)
+    private val dark = Color.rgb(4, 10, 7)
+    private val card = Color.rgb(13, 25, 17)
     private val white = Color.WHITE
+
     private val history = mutableListOf<Int>()
 
     private var page = "DICE"
-    private var collapsed = false
+    private var minimized = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun dp(v: Int) =
-        (v * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
-    private fun background(
+    private fun shape(
         color: Int,
-        stroke: Int = green,
-        radius: Int = 16
+        radius: Int = 14
     ) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), stroke)
+        setStroke(dp(1), green)
     }
 
-    private fun label(
+    private fun text(
         value: String,
-        size: Float = 14f,
+        size: Float = 13f,
         color: Int = white
     ) = TextView(this).apply {
         text = value
         textSize = size
         setTextColor(color)
-        setPadding(dp(10), dp(9), dp(10), dp(9))
+        setPadding(dp(8), dp(7), dp(8), dp(7))
     }
 
     private fun button(
@@ -68,29 +70,26 @@ class OverlayService : Service() {
         textSize = 11f
         isAllCaps = false
         setTextColor(white)
-        background = background(card, green, 12)
-        minHeight = dp(44)
-        setPadding(dp(4), 0, dp(4), 0)
+        background = shape(card, 12)
+        minHeight = dp(42)
+        setPadding(dp(3), 0, dp(3), 0)
         setOnClickListener { action() }
     }
 
-    private fun section(value: String) {
-        body.addView(
-            label(value, 16f, green).apply {
+    private fun heading(value: String) {
+        content.addView(
+            text(value, 16f, green).apply {
                 setTypeface(null, Typeface.BOLD)
             }
         )
     }
 
-    private fun line() {
-        val divider = View(this).apply {
-            setBackgroundColor(Color.rgb(35, 75, 50))
-        }
-        body.addView(
-            divider,
-            LinearLayout.LayoutParams(
-                -1, dp(1)
-            )
+    private fun divider() {
+        content.addView(
+            View(this).apply {
+                setBackgroundColor(Color.rgb(30, 75, 43))
+            },
+            LinearLayout.LayoutParams(-1, dp(1))
         )
     }
 
@@ -99,106 +98,137 @@ class OverlayService : Service() {
 
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        params = WindowManager.LayoutParams(
-            dp(330),
-            WindowManager.LayoutParams.WRAP_CONTENT,
+        panelParams = WindowManager.LayoutParams(
+            dp(350),
+            dp(430),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(8)
-            y = dp(100)
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(5)
+            y = dp(70)
         }
 
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = background(dark, green, 20)
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = shape(dark, 20)
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), dp(4), dp(5), dp(4))
         }
 
-        val logo = label("👑 EXZEM", 23f, green).apply {
+        val logo = text(
+            "♛  EXZEM ULTIMATE",
+            20f,
+            green
+        ).apply {
             setTypeface(null, Typeface.BOLD)
-        }
-
-        val online = label("● ONLINE", 10f, green)
-
-        val collapse = button("−") {
-            collapsed = !collapsed
-            scroll.visibility =
-                if (collapsed) View.GONE else View.VISIBLE
-        }
-
-        val close = button("✕") {
-            stopSelf()
         }
 
         header.addView(
             logo,
             LinearLayout.LayoutParams(0, dp(48), 1f)
         )
-        header.addView(online)
-        header.addView(collapse)
-        header.addView(close)
 
-        body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-        }
-
-        scroll = ScrollView(this).apply {
-            addView(body)
-        }
-
-        panel.addView(header)
-        panel.addView(
-            scroll,
-            LinearLayout.LayoutParams(-1, dp(440))
+        header.addView(
+            button("−") { minimizePanel() },
+            LinearLayout.LayoutParams(dp(42), dp(42))
         )
 
-        val tabs = LinearLayout(this).apply {
+        header.addView(
+            button("×") { stopSelf() },
+            LinearLayout.LayoutParams(dp(42), dp(42))
+        )
+
+        panel.addView(header)
+        divider()
+
+        val main = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        listOf("DICE", "BLACKJACK", "INFO").forEach { tab ->
-            tabs.addView(
-                button(tab) {
-                    page = tab
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(5), dp(5), 0)
+        }
+
+        val scroll = ScrollView(this)
+
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(7), dp(5), dp(3), dp(5))
+        }
+
+        scroll.addView(content)
+
+        val items = listOf(
+            "🎲 DICE" to "DICE",
+            "♠ BLACKJACK" to "BLACKJACK",
+            "⚙ НАСТРОЙКИ" to "SETTINGS",
+            "▥ СТАТИСТИКА" to "STATS",
+            "ⓘ О ПРИЛОЖЕНИИ" to "ABOUT"
+        )
+
+        items.forEach { item ->
+            nav.addView(
+                button(item.first) {
+                    page = item.second
                     render()
                 },
-                LinearLayout.LayoutParams(0, dp(44), 1f)
+                LinearLayout.LayoutParams(
+                    -1,
+                    dp(48)
+                ).apply {
+                    bottomMargin = dp(5)
+                }
             )
         }
 
-        body.addView(tabs)
-        line()
+        main.addView(
+            nav,
+            LinearLayout.LayoutParams(dp(112), -1)
+        )
+
+        main.addView(
+            scroll,
+            LinearLayout.LayoutParams(0, -1, 1f)
+        )
+
+        panel.addView(
+            main,
+            LinearLayout.LayoutParams(-1, 0, 1f)
+        )
 
         val drag = object : View.OnTouchListener {
-            var sx = 0
-            var sy = 0
-            var tx = 0f
-            var ty = 0f
+            var startX = 0
+            var startY = 0
+            var touchX = 0f
+            var touchY = 0f
 
-            override fun onTouch(v: View, e: MotionEvent): Boolean {
-                when (e.action) {
+            override fun onTouch(
+                view: View,
+                event: MotionEvent
+            ): Boolean {
+                when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
-                        sx = params.x
-                        sy = params.y
-                        tx = e.rawX
-                        ty = e.rawY
+                        startX = panelParams.x
+                        startY = panelParams.y
+                        touchX = event.rawX
+                        touchY = event.rawY
                         return true
                     }
 
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = sx + (tx - e.rawX).toInt()
-                        params.y = sy + (e.rawY - ty).toInt()
-                        wm.updateViewLayout(panel, params)
+                        panelParams.x =
+                            startX + (event.rawX - touchX).toInt()
+                        panelParams.y =
+                            startY + (event.rawY - touchY).toInt()
+
+                        wm.updateViewLayout(panel, panelParams)
                         return true
                     }
                 }
@@ -207,31 +237,129 @@ class OverlayService : Service() {
         }
 
         logo.setOnTouchListener(drag)
-        online.setOnTouchListener(drag)
 
-        wm.addView(panel, params)
+        wm.addView(panel, panelParams)
+
+        createBubble()
         render()
     }
 
-    private fun render() {
-        while (body.childCount > 1) {
-            body.removeViewAt(1)
+    private fun createBubble() {
+        bubbleParams = WindowManager.LayoutParams(
+            dp(58),
+            dp(58),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(18)
+            y = dp(140)
         }
+
+        bubble = TextView(this).apply {
+            text = "EX"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(green)
+            gravity = Gravity.CENTER
+            background = shape(Color.BLACK, 100)
+            elevation = dp(10).toFloat()
+        }
+
+        bubble.setOnTouchListener(
+            object : View.OnTouchListener {
+                var downX = 0f
+                var downY = 0f
+                var startX = 0
+                var startY = 0
+                var moved = false
+
+                override fun onTouch(
+                    view: View,
+                    event: MotionEvent
+                ): Boolean {
+                    when (event.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = event.rawX
+                            downY = event.rawY
+                            startX = bubbleParams.x
+                            startY = bubbleParams.y
+                            moved = false
+                            return true
+                        }
+
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = (event.rawX - downX).toInt()
+                            val dy = (event.rawY - downY).toInt()
+
+                            if (abs(dx) + abs(dy) > dp(5)) {
+                                moved = true
+                            }
+
+                            bubbleParams.x = startX + dx
+                            bubbleParams.y = startY + dy
+
+                            wm.updateViewLayout(
+                                bubble,
+                                bubbleParams
+                            )
+                            return true
+                        }
+
+                        MotionEvent.ACTION_UP -> {
+                            if (!moved) restorePanel()
+                            return true
+                        }
+                    }
+                    return true
+                }
+            }
+        )
+    }
+
+    private fun minimizePanel() {
+        if (!minimized) {
+            if (bubble.parent == null) {
+                wm.addView(bubble, bubbleParams)
+            }
+
+            panel.visibility = View.GONE
+            minimized = true
+        }
+    }
+
+    private fun restorePanel() {
+        if (minimized) {
+            panel.visibility = View.VISIBLE
+
+            if (bubble.parent != null) {
+                wm.removeView(bubble)
+            }
+
+            minimized = false
+        }
+    }
+
+    private fun render() {
+        content.removeAllViews()
 
         when (page) {
             "DICE" -> dicePage()
             "BLACKJACK" -> blackjackPage()
-            else -> infoPage()
+            "SETTINGS" -> settingsPage()
+            "STATS" -> statsPage()
+            else -> aboutPage()
         }
     }
 
     private fun dicePage() {
-        section("🎲 DICE ANALYZER")
-        body.addView(label("Выбери выпавшую сумму:"))
+        heading("🎲 DICE АНАЛИЗАТОР")
 
-        for (group in (2..12).toList().chunked(4)) {
+        content.addView(text("Выбери выпавшую сумму:"))
+
+        (2..12).toList().chunked(4).forEach { group ->
             val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
 
             group.forEach { number ->
                 row.addView(
@@ -239,38 +367,40 @@ class OverlayService : Service() {
                         history.add(number)
                         render()
                     },
-                    LinearLayout.LayoutParams(0, dp(45), 1f)
+                    LinearLayout.LayoutParams(0, dp(43), 1f)
                 )
             }
 
             while (row.childCount < 4) {
                 row.addView(
                     View(this),
-                    LinearLayout.LayoutParams(0, dp(45), 1f)
+                    LinearLayout.LayoutParams(0, dp(43), 1f)
                 )
             }
 
-            body.addView(row)
+            content.addView(row)
         }
 
-        line()
+        divider()
 
-        body.addView(
-            label("Всего бросков: ${history.size}", 16f, green)
+        content.addView(
+            text("Бросков: ${history.size}", 15f, green)
         )
 
-        val recent = if (history.isEmpty()) {
-            "История пока пустая"
-        } else {
-            history.takeLast(15).joinToString(" • ")
-        }
+        content.addView(
+            text(
+                if (history.isEmpty()) {
+                    "История пока пустая"
+                } else {
+                    history.takeLast(15).joinToString(" • ")
+                }
+            )
+        )
 
-        body.addView(label("Последние результаты:\n$recent"))
+        heading("ТЕОРЕТИЧЕСКИЕ ШАНСЫ")
 
-        section("СТАТИСТИКА")
-
-        for (n in 2..12) {
-            val ways = when (n) {
+        for (number in 2..12) {
+            val ways = when (number) {
                 2, 12 -> 1
                 3, 11 -> 2
                 4, 10 -> 3
@@ -279,45 +409,44 @@ class OverlayService : Service() {
                 else -> 6
             }
 
-            val count = history.count { it == n }
+            val count = history.count { it == number }
             val percent = ways / 36.0 * 100
 
-            body.addView(
-                label(
-                    "$n  |  Выпало: $count  |  Теория: %.2f%%".format(percent),
-                    12f
+            content.addView(
+                text(
+                    "$number • Выпало: $count • " +
+                    "Теория: ${"%.2f".format(percent)}%",
+                    11f
                 )
             )
         }
 
-        line()
+        val row = LinearLayout(this)
 
-        val controls = LinearLayout(this)
-
-        controls.addView(
+        row.addView(
             button("ОТМЕНИТЬ") {
                 if (history.isNotEmpty()) {
                     history.removeAt(history.lastIndex)
                     render()
                 }
             },
-            LinearLayout.LayoutParams(0, dp(45), 1f)
+            LinearLayout.LayoutParams(0, dp(43), 1f)
         )
 
-        controls.addView(
+        row.addView(
             button("СБРОСИТЬ") {
                 history.clear()
                 render()
             },
-            LinearLayout.LayoutParams(0, dp(45), 1f)
+            LinearLayout.LayoutParams(0, dp(43), 1f)
         )
 
-        body.addView(controls)
+        content.addView(row)
 
-        body.addView(
-            label(
-                "Теория рассчитана для двух честных кубиков. " +
-                "Прошлые результаты не предсказывают следующий бросок.",
+        content.addView(
+            text(
+                "Расчёт подходит для двух честных кубиков. " +
+                "История не предсказывает следующий бросок.",
                 10f,
                 Color.LTGRAY
             )
@@ -325,107 +454,141 @@ class OverlayService : Service() {
     }
 
     private fun blackjackPage() {
-        section("♠ BLACKJACK ANALYZER")
-        body.addView(
-            label("Введи сумму очков своих карт.")
-        )
+        heading("♠ BLACKJACK")
 
-        val input = android.widget.EditText(this).apply {
-            hint = "Например: 16"
-            setHintTextColor(Color.GRAY)
+        content.addView(text("Сумма очков твоих карт:"))
+
+        val hand = EditText(this).apply {
+            hint = "Например, 16"
             setTextColor(white)
-            textSize = 18f
+            setHintTextColor(Color.GRAY)
             inputType = 2
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = background(card, green)
+            background = shape(card)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
         }
 
-        body.addView(input)
+        content.addView(hand)
 
-        body.addView(
-            label("Открытая карта дилера:")
-        )
+        content.addView(text("Открытая карта дилера:"))
 
-        val dealer = android.widget.EditText(this).apply {
-            hint = "Например: 10"
-            setHintTextColor(Color.GRAY)
+        val dealer = EditText(this).apply {
+            hint = "Например, 10"
             setTextColor(white)
-            textSize = 18f
+            setHintTextColor(Color.GRAY)
             inputType = 2
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = background(card, green)
+            background = shape(card)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
         }
 
-        body.addView(dealer)
+        content.addView(dealer)
 
-        val result = label(
+        val result = text(
             "Здесь появится подсказка.",
-            16f,
+            14f,
             green
         )
 
-        body.addView(
+        content.addView(
             button("РАССЧИТАТЬ") {
-                val total = input.text.toString().toIntOrNull()
-                val enemy = dealer.text.toString().toIntOrNull()
+                val total = hand.text.toString().toIntOrNull()
+                val up = dealer.text.toString().toIntOrNull()
 
                 result.text = when {
-                    total == null || enemy == null ->
+                    total == null || up == null ->
                         "Введи оба значения."
 
-                    total !in 2..31 || enemy !in 1..11 ->
-                        "Проверь введённые значения."
+                    total !in 2..31 || up !in 1..11 ->
+                        "Проверь значения."
 
                     total > 21 ->
-                        "ПЕРЕБОР!"
+                        "Перебор."
 
                     total == 21 ->
-                        "21! Обычно стоит остановиться."
+                        "21 — обычно стоит остановиться."
 
                     total >= 17 ->
-                        "Совет: остановиться."
+                        "Упрощённая подсказка: остановиться."
 
                     total <= 11 ->
-                        "Совет: взять карту."
+                        "Упрощённая подсказка: взять карту."
 
-                    enemy in 2..6 ->
-                        "Совет: рассмотреть остановку."
+                    up in 2..6 ->
+                        "Можно рассмотреть остановку."
 
                     else ->
-                        "Совет: рассмотреть ещё одну карту."
+                        "Можно рассмотреть ещё одну карту."
                 }
             }
         )
 
-        body.addView(result)
+        content.addView(result)
 
-        body.addView(
-            label(
-                "Это упрощённая подсказка. Она не гарантирует выигрыш " +
-                "и не учитывает все правила конкретного стола.",
+        content.addView(
+            text(
+                "Подсказка упрощённая, не гарантирует выигрыш " +
+                "и зависит от правил стола.",
                 10f,
                 Color.LTGRAY
             )
         )
     }
 
-    private fun infoPage() {
-        section("⚙ EXZEM ULTIMATE")
-        body.addView(label("Версия: 1.0"))
-        body.addView(label("Оформление: BLACK • NEON GREEN"))
-        body.addView(label("Статус: локальная панель"))
-        line()
-        section("ВОЗМОЖНОСТИ")
-        body.addView(label("✓ Плавающее меню"))
-        body.addView(label("✓ Перемещение панели"))
-        body.addView(label("✓ DICE Analyzer"))
-        body.addView(label("✓ Blackjack Analyzer"))
-        body.addView(label("✓ История результатов"))
-        line()
-        body.addView(
-            label(
-                "EXZEM — вспомогательное приложение. " +
-                "Оно не изменяет серверные параметры игры.",
+    private fun settingsPage() {
+        heading("⚙ НАСТРОЙКИ ПАНЕЛИ")
+
+        content.addView(
+            text("Оформление: чёрный фон • неоново-зелёные элементы")
+        )
+
+        content.addView(
+            button("СВЕРНУТЬ В КРУЖОК EX") {
+                minimizePanel()
+            }
+        )
+
+        content.addView(
+            text(
+                "Круглую кнопку можно перетаскивать по экрану.",
+                11f,
+                Color.LTGRAY
+            )
+        )
+    }
+
+    private fun statsPage() {
+        heading("▥ СТАТИСТИКА")
+
+        content.addView(
+            text("Всего записано бросков: ${history.size}", 15f, green)
+        )
+
+        for (number in 2..12) {
+            content.addView(
+                text(
+                    "Сумма $number: ${history.count { it == number }} раз"
+                )
+            )
+        }
+
+        content.addView(
+            button("ОЧИСТИТЬ ИСТОРИЮ") {
+                history.clear()
+                render()
+            }
+        )
+    }
+
+    private fun aboutPage() {
+        heading("ⓘ EXZEM ULTIMATE")
+
+        content.addView(text("Чёрный • Неоново-зелёный"))
+        content.addView(text("Плавающая панель с круглым значком EX"))
+        content.addView(text("DICE и BLACKJACK — вспомогательные анализаторы"))
+
+        content.addView(
+            text(
+                "Приложение не меняет серверные параметры игры " +
+                "и не вмешивается в её работу.",
                 11f,
                 Color.LTGRAY
             )
@@ -433,9 +596,14 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
-        if (::panel.isInitialized && panel.isAttachedToWindow) {
+        if (::bubble.isInitialized && bubble.parent != null) {
+            wm.removeView(bubble)
+        }
+
+        if (::panel.isInitialized && panel.parent != null) {
             wm.removeView(panel)
         }
+
         super.onDestroy()
     }
 }
